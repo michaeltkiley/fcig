@@ -30,7 +30,7 @@ Usage:
     python fcig_replicate.py --offline  # recompute from files already in raw/ and history/
 Outputs: data.json (for index.html), fcig_replication_daily.csv, fcig_replication_monthly.csv
 """
-import argparse, datetime as dt, json, os, re, time, urllib.request
+import argparse, datetime as dt, json, os, re, time, urllib.parse, urllib.request
 import numpy as np, pandas as pd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -64,7 +64,33 @@ W = W_ALL[:12]
 
 # ---------------------------------------------------------------- download
 
+FRED_GRAPH = "https://fred.stlouisfed.org/graph/fredgraph.csv?id="
+FRED_API = "https://api.stlouisfed.org/fred/series/observations?"
+
+
+def fetch_fred_api(sid, timeout=60):
+    """FRED series as the same two-column CSV fredgraph.csv serves (date, value; '.' for missing), from the keyed API.
+    None without FRED_API_KEY or on failure. The no-key graph endpoint has been refusing GitHub's runners (Dec 2026).
+    Messages never include the key."""
+    key = os.environ.get("FRED_API_KEY", "").strip()
+    if not key:
+        return None
+    q = urllib.parse.urlencode(dict(series_id=sid, api_key=key, file_type="json"))
+    try:
+        req = urllib.request.Request(FRED_API + q, headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            obs = json.load(r)["observations"]
+        return ("DATE," + sid + "\n" + "".join(f"{o['date']},{o['value']}\n" for o in obs)).encode()
+    except Exception as e:
+        print(f"    FRED API failed for {sid} ({getattr(e, 'code', None) or type(e).__name__}); trying fredgraph.csv", flush=True)
+        return None
+
+
 def fetch(url, tries=3, timeout=30):
+    if url.startswith(FRED_GRAPH):
+        body = fetch_fred_api(url[len(FRED_GRAPH):])
+        if body is not None:
+            return body
     ua = UA_YAHOO if "yahoo" in url else UA
     for k in range(tries):
         try:

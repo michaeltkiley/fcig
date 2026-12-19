@@ -32,9 +32,13 @@ jobs:
       # Runs first because it saves the daily dollar-index close that both indexes use.
       - name: Update Goldman-style FCI
         continue-on-error: true  # a failure here must not block the FCI-G update
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
         run: python fcig_gs.py
 
       - name: Download data and recompute the index
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
         run: python fcig_replicate.py
 
       - name: Commit updated data
