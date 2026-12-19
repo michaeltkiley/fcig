@@ -55,7 +55,7 @@ series' last real date.
 | House prices | trailing six-month average monthly growth, for each month-end up to the latest day |
 
 The Goldman-style index uses the same code for the rates, spread and dollar (`hold()` and `extend_dollar()`), and
-grows ten-year earnings (CAPE) at their trailing 12-month rate. `fcig_gs.py` runs first in the workflow because it saves
+grows ten-year earnings (E10, the denominator of CAPE) at their trailing 12-month rate. `fcig_gs.py` runs first in the workflow because it saves
 each day's DXY close to `history/dxy.csv`, which both indexes read; the overlap with FRED builds up over the days after
 that file began, so until then the dollar is held constant.
 
@@ -85,8 +85,12 @@ using Goldman's published weights (fed funds 4.4%, 10-year 45.1%, BBB spread 39.
 normalized to a 2000-2025 mean of 100. The Data tab shows only a waterfall from a chosen earlier date; the
 Replication tab has the method, level check against published Goldman values (the replication runs about
 0.6 above them), comparison with the Fed's FCI-G, and the data-currency rules. CAPE is made daily as
-S&P 500 / E10, with E10 backed out from multpl.com's Shiller CAPE and extrapolated at its trailing growth
-rate past the last anchor; the dollar is carried forward (or extended with DXY) past FRED's lag.
+S&P 500 / E10, with E10 backed out from Shiller's CAPE at monthly-average prices and extrapolated at its trailing growth
+rate past the last anchor, so the daily equity move is always the live S&P 500 and only the slow earnings side is estimated.
+The CAPE comes from multpl.com when reachable, else from Shiller's data on GitHub (github.com/datasets/s-and-p-500), using
+only finished months whose price ties out to our own monthly S&P 500 average (the newest, partial row is ignored). The run
+log warns if the newest monthly anchor is over 75 days old; the failure runbook, including rebuilding E10 from earnings,
+is in `fcig_gs.py` under CAPE SOURCES; the dollar is carried forward (or extended with DXY) past FRED's lag.
 Not a Goldman Sachs product; the exact normalization and dollar index are proprietary.
 
 Validation against Goldman's own series: `history/gs_nyfed_digitized.csv` holds Goldman's monthly FCI (Jan 1990-Jul 2022),

@@ -19,9 +19,15 @@ Inputs (public):
     10Y      FRED DGS10
     BBB      ICE BofA BBB option-adjusted spread (FRED BAMLC0A4CBBB; FRED keeps ~3 years, so it is stored in
              history/bbb_oas.csv). Earlier: Moody's Baa yield less the 10-year (DBAA - DGS10), level-matched.
-    CAPE     multpl.com's table of Shiller's CAPE (monthly, plus a current value). Daily CAPE = S&P 500 / E10,
-             where E10 (ten-year average earnings) is backed out at monthly-average prices and interpolated;
-             after the last anchor it grows at its trailing 12-month rate. Anchors: history/cape_e10.csv.
+    CAPE     Shiller's CAPE, monthly. Daily CAPE = S&P 500 / E10, where E10 (ten-year average earnings, in index
+             points) is backed out at monthly-average prices (kind 'm' or 'g' anchors, mid-month) and interpolated;
+             after the last anchor it grows at its trailing 12-month rate, so daily equity moves always come from the
+             live S&P 500 and only the slow-moving earnings side is ever estimated. Anchors: history/cape_e10.csv.
+             Sources, in order (see CAPE SOURCES below the download code for the failure runbook):
+               1. multpl.com's table (monthly plus a current value). Refused from GitHub's runners since ~Nov 2026.
+               2. Shiller's data as republished by github.com/datasets/s-and-p-500 (PE10 column, monthly).
+               3. Neither: E10 is extrapolated and the run log shows a ::warning:: once the last monthly anchor is
+                  more than 75 days old.
     S&P 500  FRED SP500 (stored in history/sp500.csv), then Yahoo's quote page for days FRED lacks; before
              Oct 2016 the Dow Jones Total Market / S&P 500 history in history/ (level-matched).
     Dollar   FRED DTWEXBGS (nominal broad), earlier DTWEXB and TWEXBMTH; days past FRED's lag are extended with
@@ -50,6 +56,11 @@ FRED_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv?id="
 QUOTES = {"q_GSPC.html": "https://finance.yahoo.com/quote/%5EGSPC/",
           "q_DXY.html": "https://finance.yahoo.com/quote/DX-Y.NYB/"}
 MULTPL = ("multpl_cape.html", "https://www.multpl.com/shiller-pe/table/by-month")
+# Shiller's data republished monthly as CSV (Date, SP500, ..., PE10). Raw files are served by GitHub itself, so they are reachable
+# from Actions runners; the datahub.io copy is the same file.
+SHILLER_CSV = ("shiller_sp500.csv", ["https://raw.githubusercontent.com/datasets/s-and-p-500/main/data/data.csv",
+                                     "https://datahub.io/core/s-and-p-500/r/data.csv"])
+CAPE_STALE_DAYS = 75     # warn when the newest monthly E10 anchor is older than this (normal lag is under ~50 days)
 
 # Goldman observations quoted in public material (see the page): (label, start, end, value, kind)
 BENCH = [
@@ -66,11 +77,55 @@ def fresh(fn, minutes=30):
     return os.path.exists(p) and os.path.getmtime(p) > time.time() - minutes * 60
 
 
+# ---------------------------------------------------------------- CAPE SOURCES (read this if CAPE data stops updating)
+#
+# The only slow-moving, hard-to-get input is E10, Shiller's ten-year average of CPI-deflated S&P 500 earnings, stated in index
+# points (E10 = monthly-average S&P 500 / CAPE). Daily CAPE is S&P 500 / E10 with the live S&P 500, so equity moves are always
+# current; E10 only needs a fresh monthly anchor now and then. Without one it is extrapolated at its trailing 12-month growth
+# (out-of-sample error of that rule: see extrap_sd_pct in gs_data.json), which is a fine stopgap for a few months, not for years.
+#
+#   1. multpl.com table. From ~Nov 21 2026 every request from GitHub's runners is refused at TCP level (connection refused in
+#      <100 ms for any user agent; diagnostic run of Dec 19 2026), so this is a block on the runner addresses, not a parsing issue.
+#   2. Shiller's data on GitHub (this download, SHILLER_CSV): monthly rows back to 1871 with a PE10 column that tracks multpl's CAPE
+#      (implied E10 differs by 0.15% sd). Its SP500 column equals the monthly average of the daily S&P 500 here to four decimals for
+#      every complete month, which is the tie-out test used below. The newest row is a partial month whose price is a stale
+#      snapshot (Dec 2026 row: 7,406 vs 7,185 month-to-date average), so shiller_months() uses only complete months whose
+#      price ties out, and the newest data therefore lag by up to a month; the extrapolation covers the gap.
+#      Months are spliced onto the existing multpl anchors at the last month both have (ratio held fixed), so no level jump.
+#      Maintainer risk: it is a third-party republication. If its newest PE10 stops advancing, the staleness warning fires.
+#   3. If both fail for good (manual runbook, not automated): rebuild E10 from earnings.
+#        real earnings_t = E_t * CPI_latest / CPI_t;   E10_real = mean of the last 120 monthly real earnings;
+#        E10_nominal_t = E10_real * CPI_t / CPI_latest   (index points, directly comparable to the anchors in cape_e10.csv).
+#      Inputs: S&P 500 earnings (Shiller's ie_data.xls 'Data' sheet column E, or the Earnings / Real Earnings columns of the
+#      GitHub CSV, which were reported only through Sep 2026 at the time of writing; later quarters from S&P Dow Jones Indices'
+#      index earnings file) and CPI (FRED CPIAUCSL). Append the result to history/cape_e10.csv as kind 'm' rows dated the 15th.
+#      Other leads (checked Dec 2026 unless noted): Shiller's own Yale/wsimg ie_data.xls (reachable, but ends 2023-09; shillerdata.com
+#      unreachable from the test sandbox), Nasdaq Data Link MULTPL/SHILLER_PE_RATIO_MONTH (403 without a key; a free key may work),
+#      GitHub scrapers fartbagxp/shiller-cape-sp500 and ukavlie/Shiller-PE-Ratio (recently pushed, not inspected).
+
+def download_shiller_csv():
+    """Fetch Shiller's data from GitHub (first URL that works); optional, like the multpl page."""
+    fn, urls = SHILLER_CSV
+    if fresh(fn):
+        return
+    os.makedirs(RAW, exist_ok=True)
+    for url in urls:
+        body = fetch(url, tries=2)
+        if body is not None and body.startswith(b"Date,") and b"PE10" in body.split(b"\n", 1)[0]:
+            with open(os.path.join(RAW, fn + ".tmp"), "wb") as f:
+                f.write(body)
+            os.replace(os.path.join(RAW, fn + ".tmp"), os.path.join(RAW, fn))
+            print(f"  {fn:24s} {len(body):>9,d} bytes", flush=True)
+            return
+    print(f"  {fn:24s} FAILED", flush=True)
+
+
 def download():
     os.makedirs(RAW, exist_ok=True)
     jobs = [(f"{i}.csv", FRED_URL + i, True) for i in FRED_IDS]
     jobs += [(fn, u, False) for fn, u in list(QUOTES.items()) + [MULTPL]]
     failed = []
+    download_shiller_csv()
     for fn, url, required in jobs:
         if fresh(fn):
             continue
@@ -158,9 +213,50 @@ def multpl():
     return pd.Series({pd.to_datetime(a): float(b) for a, b in rows}).sort_index()
 
 
-def cape_anchors(px, m):
+def shiller_csv():
+    """Shiller's data from GitHub as a DataFrame (SP500, PE10) by month, or None if missing or malformed."""
+    p = os.path.join(RAW, SHILLER_CSV[0])
+    if not os.path.exists(p):
+        return None
+    try:
+        d = pd.read_csv(p, parse_dates=["Date"]).set_index("Date")[["SP500", "PE10"]]
+    except Exception as e:
+        print("  Shiller GitHub CSV unusable:", e)
+        return None
+    return d.sort_index() if len(d) > 1500 else None
+
+
+def shiller_months(sh, px, since=None):
+    """PE10 for the months of Shiller's GitHub CSV that are safe to anchor on, plus [(month, reason)] for the rest.
+
+    Safe = month already finished, at least 15 S&P 500 days of our own, PE10 present, and the CSV's price within 0.5% of our own
+    monthly-average S&P 500. The last test catches the partial / stale newest row (and any later lag or revision of the file):
+    for finished months the CSV's price matches our monthly average exactly, so a mismatch means the row is not final."""
+    mp = px.groupby(px.index.to_period("M")).agg(["mean", "count"])
+    this = pd.Period(dt.date.today(), "M")
+    ok, bad = {}, []
+    for d, r in sh.iterrows():
+        per = d.to_period("M")
+        if since is not None and per < since:
+            continue
+        if per >= this:
+            bad.append((str(per), "month not finished"))
+        elif pd.isna(r.PE10):
+            bad.append((str(per), "no PE10"))
+        elif per not in mp.index or mp.loc[per, "count"] < 15:
+            bad.append((str(per), "too few S&P 500 days"))
+        elif abs(r.SP500 / mp.loc[per, "mean"] - 1) > 0.005:
+            bad.append((str(per), f"price {r.SP500:,.0f} vs our monthly average {mp.loc[per, 'mean']:,.0f}"))
+        else:
+            ok[d] = float(r.PE10)
+    return pd.Series(ok, dtype=float), bad
+
+
+def cape_anchors(px, m, sh=None):
     """E10 anchors (ten-year average earnings in S&P price units), kind 'm' at mid-month from
-    monthly-average prices (Shiller's convention) and 's' for a current spot value. Stored in history."""
+    monthly-average prices (Shiller's convention), 's' for a current spot value, and 'g' for months taken from Shiller's data on
+    GitHub when multpl is unreachable (`sh`; only months after the last 'm' anchor, scaled so the series joins without a jump).
+    Stored in history."""
     p = os.path.join(HIST, "cape_e10.csv")
     A = pd.read_csv(p, parse_dates=["date"]).set_index("date") if os.path.exists(p) else \
         pd.DataFrame(columns=["e10", "kind"], dtype=object)
@@ -180,8 +276,33 @@ def cape_anchors(px, m):
         A = pd.concat([A.drop(N.index, errors="ignore"), N])
         done = {d.to_period("M") for d in A.index[A.kind == "m"]}  # a finished month replaces its spot anchors
         A = A[~((A.kind == "s") & A.index.map(lambda d: d.to_period("M") in done) & (A.index != spot))]
+    elif sh is not None:
+        mA = A.index[A.kind == "m"]
+        last_m = mA.max().to_period("M") if len(mA) else None
+        mp = px.groupby(px.index.to_period("M")).mean()
+        ok, bad = shiller_months(sh, px, since=last_m)
+        ratio = 1.0  # splice: E10 of the last multpl anchor / the same month's E10 from the CSV
+        if last_m is not None and last_m in {d.to_period("M") for d in ok.index} and last_m in mp.index:
+            v = ok[[d for d in ok.index if d.to_period("M") == last_m][0]]
+            ratio = float(A.loc[mA.max(), "e10"]) / (mp[last_m] / v)
+        new = {pd.Timestamp(d.year, d.month, 15): (mp[d.to_period("M")] / v * ratio, "g")
+               for d, v in ok.items() if last_m is None or d.to_period("M") > last_m}
+        if new:
+            N = pd.DataFrame(new, index=["e10", "kind"]).T
+            N.index = pd.to_datetime(N.index)
+            A = pd.concat([A.drop(N.index, errors="ignore"), N])
+            done = {d.to_period("M") for d in N.index}  # a finished month replaces its spot anchors
+            A = A[~((A.kind == "s") & A.index.map(lambda d: d.to_period("M") in done))]
+        print(f"  CAPE: multpl unavailable; Shiller data from GitHub: {len(new)} month(s) added after "
+              f"{last_m}, splice ratio {ratio:.4f}"
+              + ("; not used: " + ", ".join(f"{a} ({b})" for a, b in bad[-3:]) if bad else ""), flush=True)
     A = A.sort_index()
     A["e10"] = A["e10"].astype(float)
+    real = A.index[A.kind.isin(["m", "g"])]
+    if len(real) and (dt.date.today() - real.max().date()).days > CAPE_STALE_DAYS:
+        print(f"::warning::CAPE: newest monthly E10 anchor is {real.max().date()} ({(dt.date.today() - real.max().date()).days} days old); "
+              "E10 is being extrapolated. multpl and Shiller's GitHub CSV both failed or are stale; see CAPE SOURCES in fcig_gs.py.",
+              flush=True)
     A.rename_axis("date").to_csv(p, float_format="%.5f")
     return A
 
@@ -237,7 +358,11 @@ def build():
     spread, oas_last = bbb_spread(y10_s)
     usd, usd_last, dxy = dollar()
     m = multpl()
-    A = cape_anchors(px, m)
+    sh = shiller_csv() if m is None else None
+    A = cape_anchors(px, m, sh)
+    if m is None and sh is not None:  # monthly CAPE for the reconstruction checks in stats(): the months the anchors used
+        ok, _ = shiller_months(sh, px)
+        m = ok[ok.index >= "1990-01-01"] if len(ok) else None
     idx = px.loc[START:].index  # equity trading days
 
     x = pd.DataFrame(index=idx)
