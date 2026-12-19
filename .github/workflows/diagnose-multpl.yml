@@ -1,0 +1,37 @@
+name: Diagnose multpl
+
+# Read-only diagnostic: what does multpl.com return to a GitHub-hosted runner? Uses no secrets and changes nothing.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Runner egress IP
+        run: curl -s --max-time 20 https://api.ipify.org || echo "ipify failed"
+      - name: DNS
+        run: getent hosts www.multpl.com multpl.com || echo "DNS lookup failed"
+      - name: Probe multpl.com with several user agents
+        run: |
+          U='https://www.multpl.com/shiller-pe/table/by-month'
+          for ua in 'fcig-replication/1.0 (+https://michaeltkiley.github.io/fcig/)' 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36' 'curl/8.5.0'; do
+            echo "=== UA: $ua"
+            curl -sS -o /tmp/out.html -D - --max-time 25 -A "$ua" "$U" 2>&1 | head -15
+            echo "bytes: $(wc -c < /tmp/out.html 2>/dev/null)  rows: $(grep -o '<td>' /tmp/out.html 2>/dev/null | wc -l)"
+          done
+      - name: Probe other multpl pages and plain http
+        run: |
+          for u in 'https://www.multpl.com/' 'https://www.multpl.com/shiller-pe' 'https://multpl.com/shiller-pe/table/by-month' 'http://www.multpl.com/shiller-pe/table/by-month'; do
+            echo "=== $u"
+            curl -sS -o /dev/null -w 'http %{http_code}  ip %{remote_ip}  time %{time_total}s\n' --max-time 25 -A 'Mozilla/5.0' "$u" 2>&1
+          done
+      - name: Control hosts (is the runner's network fine?)
+        run: |
+          for u in 'https://www.google.com/' 'https://www.federalreserve.gov/' 'https://finance.yahoo.com/quote/%5EGSPC/'; do
+            curl -sS -o /dev/null -w "%{http_code} $u\n" --max-time 25 -A 'Mozilla/5.0' "$u" 2>&1
+          done
