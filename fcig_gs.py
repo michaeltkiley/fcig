@@ -414,9 +414,10 @@ def build():
         print(f"::warning::CAPE data are stale: newest monthly E10 anchor is for {cape_status['newest_anchor_month']} but "
               f"{cape_status['expected_through']} should be in by now. multpl and the Shiller GitHub CSVs failed or have stopped "
               "updating; E10 is being extrapolated. See CAPE SOURCES in fcig_gs.py.", flush=True)
-    if m is None and sh:  # monthly CAPE for the reconstruction checks in stats(): the months the anchors used
-        ok, _ = shiller_months(sh, px)
-        m = ok[ok.index >= "1990-01-01"] if len(ok) else None
+    if m is None and sh:  # monthly CAPE for the reconstruction checks in stats(): contiguous since 1990, through the newest anchored month
+        ok, _ = shiller_months(sh, px)  # (the price tie-out picks anchors; it must not thin out this series, as our prices before 2010 are spliced)
+        full = pd.concat([d.PE10 for _, d in sh], axis=1).bfill(axis=1).iloc[:, 0].dropna()
+        m = full[(full.index >= "1990-01-01") & (full.index <= ok.index.max())] if len(ok) else None
     idx = px.loc[START:].index  # equity trading days
 
     x = pd.DataFrame(index=idx)
