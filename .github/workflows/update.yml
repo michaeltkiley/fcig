@@ -31,6 +31,7 @@ jobs:
 
       # Runs first because it saves the daily dollar-index close that both indexes use.
       - name: Update Goldman-style FCI
+        id: gs
         continue-on-error: true  # a failure here must not block the FCI-G update
         env:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
@@ -56,3 +57,9 @@ jobs:
             done
             git push  # fails the step if every retry was rejected
           fi
+
+      # The Goldman-style step may fail without blocking the FCI-G update, which also hides its failures; after everything is
+      # committed, fail the run if that step failed or the CAPE data are stale, so that GitHub emails the owner.
+      - name: Fail if the Goldman-style step failed or its CAPE data are stale
+        if: ${{ !cancelled() }}
+        run: python tools/check_cape_status.py "${{ steps.gs.outcome }}"

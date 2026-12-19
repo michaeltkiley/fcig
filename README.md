@@ -90,7 +90,7 @@ rate past the last anchor, so the daily equity move is always the live S&P 500 a
 The CAPE comes from multpl.com when reachable, else from Shiller's data on GitHub (github.com/datasets/s-and-p-500), using
 only finished months whose price ties out to our own monthly S&P 500 average (the newest, provisional row is ignored).
 That repository is the Open Knowledge Foundation's datasets project, which rebuilds it monthly from Robert Shiller's
-workbook. The run log warns if the newest monthly anchor is over 75 days old; the failure runbook, including rebuilding E10 from earnings,
+workbook; ukavlie/shiller-pe-ratio is a second copy used for any month the first lacks. If a month that ended over 25 days ago is still missing, the run fails at its last step (after committing) so GitHub emails the owner; the failure runbook, including rebuilding E10 from earnings,
 is in `fcig_gs.py` under CAPE SOURCES; the dollar is carried forward (or extended with DXY) past FRED's lag.
 Not a Goldman Sachs product; the exact normalization and dollar index are proprietary.
 
