@@ -1,0 +1,70 @@
+{
+ "schema": 1,
+ "tracker": "fcig",
+ "run_time": "2026-12-24T18:30:28Z",
+ "status": "ok",
+ "code_version": null,
+ "measures": [
+  {
+   "id": "fcig_3yr",
+   "label": "FCI-G, 3-year lookback",
+   "value": -0.27027,
+   "unit": "pp_gdp_growth",
+   "reference_period": "2026-12-23",
+   "target_period": "2026-12-23",
+   "data_through": "2026-12-23",
+   "inputs_id": "8f3e2275bdb3c1c3",
+   "source": "model",
+   "provenance": "as_published",
+   "components": {
+    "FFR": 0.00024,
+    "10Yr Treasury": -0.0057,
+    "Mortgage Rate": 0.15636,
+    "BBB": 0.01416,
+    "Stock Market": -0.46878,
+    "House Prices": -0.00254,
+    "Dollar": 0.03599
+   }
+  },
+  {
+   "id": "fcig_1yr",
+   "label": "FCI-G, 1-year lookback",
+   "value": 0.23679,
+   "unit": "pp_gdp_growth",
+   "reference_period": "2026-12-23",
+   "target_period": "2026-12-23",
+   "data_through": "2026-12-23",
+   "inputs_id": "dc79c6e00336dd77",
+   "source": "model",
+   "provenance": "as_published",
+   "components": {
+    "FFR": 0.01908,
+    "10Yr Treasury": -0.01276,
+    "Mortgage Rate": 0.18886,
+    "BBB": 0.09889,
+    "Stock Market": -0.12958,
+    "House Prices": -0.02113,
+    "Dollar": 0.09342
+   }
+  },
+  {
+   "id": "fci_gs",
+   "label": "Goldman-style FCI",
+   "value": 99.815,
+   "unit": "index",
+   "reference_period": "2026-12-23",
+   "target_period": "2026-12-23",
+   "data_through": "2026-12-23",
+   "inputs_id": "3f2a3d2040f43955",
+   "source": "model",
+   "provenance": "as_published",
+   "components": {
+    "ffr": 0.0939,
+    "y10": 0.7663,
+    "bbb": -0.3963,
+    "cape": -1.6812,
+    "usd": 1.0323
+   }
+  }
+ ]
+}
