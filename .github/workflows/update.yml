@@ -42,11 +42,18 @@ jobs:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
         run: python fcig_replicate.py
 
+      # A failure here must not block the data commit; it is reported by the last step.
+      - name: Write summary.json
+        id: summary
+        continue-on-error: true
+        run: python write_summary.py
+
       - name: Commit updated data
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add gs_data.json fcig_gs_daily.csv data.json fcig_replication_daily.csv fcig_replication_monthly.csv fomc_meetings.json history/
+          if [ -f summary.json ]; then git add summary.json; fi
           if git diff --cached --quiet; then
             echo "No changes"
           else
@@ -63,3 +70,7 @@ jobs:
       - name: Fail if the Goldman-style step failed or its CAPE data are stale
         if: ${{ !cancelled() }}
         run: python tools/check_cape_status.py "${{ steps.gs.outcome }}"
+
+      - name: Fail if summary.json was not written
+        if: ${{ !cancelled() && steps.summary.outcome == 'failure' }}
+        run: exit 1
