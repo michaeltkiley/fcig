@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "tracker": "fcig",
- "run_time": "2026-12-31T03:42:46Z",
+ "run_time": "2027-01-01T03:48:43Z",
  "status": "ok",
  "code_version": null,
  "measures": [
@@ -13,7 +13,7 @@
    "reference_period": "2026-12-30",
    "target_period": "2026-12-30",
    "data_through": "2026-12-30",
-   "inputs_id": "5e28d6801de2f430",
+   "inputs_id": "532c8ea80f079840",
    "source": "model",
    "provenance": "as_published",
    "components": {
@@ -34,7 +34,7 @@
    "reference_period": "2026-12-30",
    "target_period": "2026-12-30",
    "data_through": "2026-12-30",
-   "inputs_id": "c1d629e17fbe395b",
+   "inputs_id": "8091a3cd64b26416",
    "source": "model",
    "provenance": "as_published",
    "components": {
@@ -50,17 +50,17 @@
   {
    "id": "fci_gs",
    "label": "Goldman-style FCI",
-   "value": 99.8545,
+   "value": 99.85,
    "unit": "index",
    "reference_period": "2026-12-30",
    "target_period": "2026-12-30",
    "data_through": "2026-12-30",
-   "inputs_id": "6f194729020a10e8",
+   "inputs_id": "aae9e434f305820d",
    "source": "model",
    "provenance": "as_published",
    "components": {
     "ffr": 0.0939,
-    "y10": 0.7888,
+    "y10": 0.7843,
     "bbb": -0.3963,
     "cape": -1.6401,
     "usd": 1.0082
